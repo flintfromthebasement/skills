@@ -22,7 +22,14 @@ When upstream wires a dropped feature into shared code (a filter call, a menu en
 - The main plugin file is `pmpro-cron-management.php` (upstream is `wp-crontrol.php`; git tracks the rename). If upstream edits its main file, apply those edits to `pmpro-cron-management.php` and never let `wp-crontrol.php` reappear.
 - The plugin header keeps `Plugin Name: PMPro Cron Management`, `Author: Paid Memberships Pro`, `Plugin URI`/`Update URI: https://github.com/strangerstudios/pmpro-cron-management`, and the fork description. The fork's name and slug never contain "Crontrol" (renamed from PMPro Crontrol on 2026-10-16 so it does not trade on the upstream brand); "fork of WP Crontrol" attribution in the description and readmes stays.
 - `src/coexist.php` and the guard in `pmpro-cron-management.php` that keeps the plugin inactive while WP Crontrol is active stay as they are.
-- `README.md`, `SECURITY.md`, and the `composer.json` name and support links keep pointing at this repo. The readme's "Who this plugin is for", "Switching from WP Crontrol", and "Installation" sections stay; update the switching steps only if upstream changes what its uninstall removes.
+- `README.md`, `SECURITY.md`, and the `composer.json` name and support links keep pointing at this repo. The readme's "Who this plugin is for", "Switching from WP Crontrol", and "Installation" sections and its install and update notes stay as the fork has them (works on any WordPress site, made by the Paid Memberships Pro team, delivered as a free PMPro Add On with updates through PMPro or the PMPro Update Manager); update the switching steps only if upstream changes what its uninstall removes.
+- `readme.txt` stays in the WordPress readme format, because the PMPro Add Ons server parses it with a WordPress readme parser and gets empty Installation, FAQ, and Changelog from Markdown headings. Upstream writes Markdown headings (`# Name`, `## Section`, `### Subsection ###`). Keep the fork's metadata block (`=== PMPro Cron Management ===` on line 1 with the header fields directly under it, no blank line), merge upstream's text changes into it, then convert any Markdown heading the merge brought in:
+
+  ```bash
+  awk '/^~~~/{f=!f;print;next} f{print;next} /^## /{h=$0;sub(/^## /,"",h);sub(/ *##$/,"",h);print "== " h " ==";next} /^### /{h=$0;sub(/^### /,"",h);sub(/ *###$/,"",h);print "= " h " =";next} {print}' readme.txt > readme.tmp && mv readme.tmp readme.txt
+  ```
+
+- Admin strings name this plugin, not WP Crontrol: the Cron menu page title, the test alert subject and body, the alert email footers, the Cron AI intro, the Abilities category description and maintenance-event error, the Action column and CSV value for PHP and URL cron events (`'PMPro Cron Management'`), the `PMPro Cron Management: %s` warning prefix for failed PHP and URL events, and the WP Crontrol Pro retirement notices (features "now included in PMPro Cron Management"). When upstream changes one of these strings, port the change and keep the fork's name; when upstream adds a new user-facing string that names WP Crontrol as the running plugin, say "PMPro Cron Management" (or "Cron Management" where the sentence already says PMPro). Leave as upstream has them: credits to WP Crontrol and its authors, the "fork of WP Crontrol" attribution, links to and mentions of the WP Crontrol docs website, the notice shown when WP Crontrol is active, the "WP Crontrol Pro" plugin name, and the `WP Crontrol; <site>` HTTP user agent. Never rename namespaces, options, tables, hooks, page slugs, or asset handles for this.
 - Text domain is `pmpro-cron-management` (upstream uses `wp-crontrol`). Every merged upstream string must use the fork's domain. After the merge, re-run the rename over the tree instead of resolving it line by line:
 
   ```bash
@@ -37,7 +44,7 @@ When upstream wires a dropped feature into shared code (a filter call, a menu en
 ### Version and changelog
 
 - Set `Version:` in the plugin header, the `WP_CRONTROL_VERSION` constant, and `Stable tag:` in `readme.txt` to the upstream version being ported. The fork's version always equals the upstream version it is based on; fork-only releases between upstream releases use a fourth segment (2.0.0.1), and an upstream port resets to the plain upstream number.
-- Add a `### <version> (PMPro Cron Management) ###` entry at the top of the readme changelog that lists what was ported and what was dropped in one or two sentences, and keep the upstream changelog entry below it so the history stays readable.
+- Add a `= <version> (PMPro Cron Management) =` entry at the top of the readme changelog that lists what was ported and what was dropped in one or two sentences, and keep the upstream changelog entry below it (as `= <version> (<date>) =`) so the history stays readable.
 
 ### Verification before you finish
 
@@ -45,3 +52,5 @@ When upstream wires a dropped feature into shared code (a filter call, a menu en
 - `grep -rn "'wp-crontrol' )" --include=*.php src pmpro-cron-management.php uninstall.php` returns nothing (no i18n call still uses the upstream domain).
 - `grep -rn "Promos\\|crontrol-promo\\|crontrol-featured\\|awesomemotive\\|WPVibe\\|Duplicator\\|WPCode\\|Mail SMTP" --include=*.php --include=*.js --include=*.css .` returns only readme changelog history lines.
 - `ls wp-crontrol.php src/promos.php images/promos` all fail (the files do not exist).
+- `head -1 readme.txt` starts with `=== ` and `grep -nE '^#{1,3} ' readme.txt` returns nothing outside `~~~` code blocks.
+- `grep -rn "WP Crontrol" --include=*.php src pmpro-cron-management.php | grep -v ':[0-9]*:\s*\(\*\|//\|/\*\)'` returns only the kept mentions: the help-tab docs link argument in `src/bootstrap.php`, the `WP Crontrol; %s` user agent, the WP Crontrol-is-active notice in `src/coexist.php`, and the "WP Crontrol Pro" names in `src/retire-pro.php`. Any other hit is a user-facing string to rename.
