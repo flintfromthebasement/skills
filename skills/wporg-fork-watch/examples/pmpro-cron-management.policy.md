@@ -53,4 +53,9 @@ When upstream wires a dropped feature into shared code (a filter call, a menu en
 - `grep -rn "Promos\\|crontrol-promo\\|crontrol-featured\\|awesomemotive\\|WPVibe\\|Duplicator\\|WPCode\\|Mail SMTP" --include=*.php --include=*.js --include=*.css .` returns only readme changelog history lines.
 - `ls wp-crontrol.php src/promos.php images/promos` all fail (the files do not exist).
 - `head -1 readme.txt` starts with `=== ` and `grep -nE '^#{1,3} ' readme.txt` returns nothing outside `~~~` code blocks.
+- `readme.txt` parses with the PMPro license server's own parser (needs the pmpro-license-server clone; "Malformed metadata block" means the header block broke, usually a blank line after `=== PMPro Cron Management ===`). The output must list Installation, Frequently Asked Questions, and Changelog:
+
+  ```bash
+  php -r 'require "/home/flint/repos/strangerstudios/pmpro-license-server/includes/lib/Parsedown.php"; require "/home/flint/repos/strangerstudios/pmpro-license-server/includes/lib/class-wordpress-readme-parser.php"; $o = new WordPress_Readme_Parser( array( "path" => "readme.txt" ) ); echo implode( ",", array_column( $o->sections, "heading" ) ), "\n";'
+  ```
 - `grep -rn "WP Crontrol" --include=*.php src pmpro-cron-management.php | grep -v ':[0-9]*:\s*\(\*\|//\|/\*\)'` returns only the kept mentions: the help-tab docs link argument in `src/bootstrap.php`, the `WP Crontrol; %s` user agent, the WP Crontrol-is-active notice in `src/coexist.php`, and the "WP Crontrol Pro" names in `src/retire-pro.php`. Any other hit is a user-facing string to rename.
