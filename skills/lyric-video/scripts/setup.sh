@@ -62,15 +62,23 @@ command -v python3 >/dev/null 2>&1 || die "python3 is required but not on PATH"
 FFMPEG_VER="$(ffmpeg -version 2>/dev/null | head -1 | awk '{print $3}')"
 log "ffmpeg ok ($FFMPEG_VER)"
 
-# Optional: whisper, only needed if user passes plain-text lyrics
+# Optional: OpenAI whisper-1 API or local whisper, needed for plain-text / ID3 lyrics
+HAS_OPENAI_KEY=0
+HAS_LOCAL_WHISPER=0
+if [[ -n "${OPENAI_API_KEY:-}" ]]; then
+  HAS_OPENAI_KEY=1
+  log "OPENAI_API_KEY set — fast OpenAI whisper-1 alignment available"
+fi
 if command -v whisper >/dev/null 2>&1; then
+  HAS_LOCAL_WHISPER=1
   WHISPER_VER="$(whisper --version 2>/dev/null | head -1 || echo unknown)"
-  log "whisper ok ($WHISPER_VER) — plain-text lyric alignment available"
-else
-  warn "whisper not found — plain-text lyric input will fail at runtime"
-  warn "  install with: pip install -U openai-whisper"
-  warn "  (or: pipx install openai-whisper)"
-  warn "  Timestamped formats (.lrc / .tsv / .json) work without whisper."
+  log "local whisper ok ($WHISPER_VER) — offline alignment available"
+fi
+if (( HAS_OPENAI_KEY == 0 && HAS_LOCAL_WHISPER == 0 )); then
+  warn "neither OPENAI_API_KEY nor local whisper found — plain-text / ID3 lyric alignment will fail at runtime"
+  warn "  recommended (fast API, zero deps): export OPENAI_API_KEY=sk-..."
+  warn "  or local offline fallback:          pip install -U openai-whisper"
+  warn "  Pre-timed formats (.lrc / .srt / .vtt / .tsv / .json) work without either."
 fi
 
 # 3. Pick a bin dir for the entry point
@@ -121,7 +129,10 @@ mkdir -p "$CONFIG_DIR"
   printf 'bin_dir=%s\n'       "$BIN_DIR"
   printf 'entry=%s\n'         "$ENTRY_REAL"
   printf 'ffmpeg_version=%s\n' "$FFMPEG_VER"
-  if command -v whisper >/dev/null 2>&1; then
+  if (( HAS_OPENAI_KEY )); then
+    printf 'openai_api_key=set\n'
+  fi
+  if (( HAS_LOCAL_WHISPER )); then
     printf 'whisper=available\n'
   fi
 } > "$RECEIPT"
