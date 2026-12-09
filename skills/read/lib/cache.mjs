@@ -7,6 +7,7 @@ import yaml from 'js-yaml';
 
 const DEFAULT_CACHE_DIR = path.join(homedir(), 'data', 'read-cache');
 const MIN_VALID_BODY_CHARS = 500;
+const MIN_VALID_SOCIAL_CHARS = 10;
 
 export function getCacheDir() {
   const dir = process.env.READ_CACHE_DIR || DEFAULT_CACHE_DIR;
@@ -46,7 +47,11 @@ export async function readCache(url) {
   }
   const { frontmatter, body } = parseFrontmatter(raw);
   const trimmed = body.trim();
-  if (trimmed.length < MIN_VALID_BODY_CHARS) {
+  const minChars =
+    frontmatter.kind === 'social' || frontmatter.via === 'treg'
+      ? MIN_VALID_SOCIAL_CHARS
+      : MIN_VALID_BODY_CHARS;
+  if (trimmed.length < minChars) {
     return { status: 'broken', file, frontmatter, body: trimmed, bodyChars: trimmed.length };
   }
   return { status: 'hit', file, frontmatter, body: trimmed, bodyChars: trimmed.length };
@@ -70,4 +75,29 @@ export async function writeCache(url, { title, source, body, byline, kind, extra
   const composed = `---\n${yaml.dump(frontmatter)}---\n\n${body.trim()}\n`;
   await writeFile(file, composed);
   return { file, frontmatter };
+}
+
+function watchCachePath(videoId) {
+  return path.join(getCacheDir(), `yt-${videoId}.watch.md`);
+}
+
+/** Saved watch outcome for a video: { status: ok|skipped|failed, ...frontmatter, description }. */
+export async function readWatchCache(videoId) {
+  const file = watchCachePath(videoId);
+  if (!existsSync(file)) return null;
+  try {
+    const { frontmatter, body } = parseFrontmatter(await readFile(file, 'utf-8'));
+    if (!frontmatter.status) return null;
+    return { ...frontmatter, description: body.trim() || null };
+  } catch {
+    return null;
+  }
+}
+
+export async function writeWatchCache(videoId, { description, ...record }) {
+  const file = watchCachePath(videoId);
+  // JSON round-trip drops undefined fields, which yaml.dump refuses.
+  const frontmatter = JSON.parse(JSON.stringify({ video_id: videoId, recorded: new Date().toISOString(), ...record }));
+  await writeFile(file, `---\n${yaml.dump(frontmatter)}---\n\n${(description || '').trim()}\n`);
+  return file;
 }
