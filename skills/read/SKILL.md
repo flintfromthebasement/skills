@@ -1,6 +1,6 @@
 ---
 name: read
-description: Fetch any web URL or YouTube video, cache the content, and return it at the requested depth (skim, read, deep). YouTube gets a transcript (direct captions, then Firecrawl) plus an optional watch pass where a cheap classifier decides whether a video model should actually see and hear it (music, demos, tutorials, captionless videos) and Gemini writes a neutral audiovisual description. Bot-blocked or JS-only articles fall back to Firecrawl. Default depth is deep; skim is the only truncated mode. Plus lightweight RSS/Atom feed subscriptions. The calling agent does all synthesis.
+description: Fetch any web URL, social link, or YouTube video, cache the content, and return it at the requested depth (skim, read, deep). YouTube gets a transcript (direct captions, then Firecrawl) plus an optional watch pass where a cheap classifier decides whether a video model should actually see and hear it (music, demos, tutorials, captionless videos) and Gemini writes a neutral audiovisual description. Bot-blocked or JS-only articles fall back to Firecrawl and optional Treg; when TREG_API_KEY/TREG_TOKEN is set, Reddit, LinkedIn, Instagram, X/Twitter, and TikTok URLs route via Treg. Default depth is deep; skim is the only truncated mode. Plus lightweight RSS/Atom feed subscriptions. The calling agent does all synthesis.
 ---
 
 # Read
@@ -51,6 +51,7 @@ The setup checks node + npm, installs node deps (Readability, JSDOM, rss-parser,
   ```
   Point `READ_PYTHON` at a venv interpreter if the package isn't in the system python.
 - Optional `FIRECRAWL_API_KEY`: fallback for bot-blocked / JS-only articles and for YouTube captions when the direct path fails or the box is IP-blocked.
+- Optional `TREG_API_KEY` (or `TREG_TOKEN`): enables `https://treg.to` for social URLs (Reddit, LinkedIn, Instagram, X/Twitter, TikTok) and `treg.web.extract` fallback when direct fetch and Firecrawl fail.
 - Optional `GEMINI_API_KEY` (or `GOOGLE_AI_API_KEY`): enables the watch classifier and video watching. Without it the skill reads transcripts only and says so.
 - Optional: an **AutoMem** endpoint for read-history storage. Without it, memories fall back to a JSONL file.
 
@@ -129,12 +130,14 @@ If the body is `truncated: true` or carries a `[TRUNCATED]` marker, you have **n
 
 ## Fetch Chain
 
-**Articles:** direct fetch + Readability. On 401/403/429/451, 5xx, network errors, extraction failure, or a page under 50 words (JS-rendered shell), the skill retries through Firecrawl `/v2/scrape` when `FIRECRAWL_API_KEY` is set. `via: direct|firecrawl` in the frontmatter says which path served it.
+**Articles:** direct fetch + Readability. On 401/403/429/451, 5xx, network errors, extraction failure, or a page under 50 words (JS-rendered shell), the skill retries through Firecrawl `/v2/scrape` when `FIRECRAWL_API_KEY` is set, and falls back to `treg.web.extract` when `TREG_API_KEY` / `TREG_TOKEN` is set. `via: direct|firecrawl|treg` in the frontmatter says which path served it.
+
+**Social URLs (optional Treg):** when `TREG_API_KEY` / `TREG_TOKEN` is set, Reddit (`reddit.com`, `redd.it`), LinkedIn (`linkedin.com`), Instagram (`instagram.com`), X/Twitter (`x.com`, `twitter.com`), and TikTok (`tiktok.com`) URLs route through `https://treg.to` (`kind: social`, `via: treg`, `treg_endpoint` in frontmatter), falling back to Readability if no Treg result is returned.
 
 **YouTube transcripts:**
 
-1. `youtube-transcript-api` direct (English first, then any language, manual captions before auto). Also gives the video length from the last caption.
-2. Firecrawl scrape of the watch page (stealth proxy, `waitFor`, uncached, up to 3 tries; YouTube intermittently serves it a 401 shell). Reads the `## Transcript` section and the video length from scrape metadata.
+1. `youtube-transcript-api` direct (English first, then any language, manual captions before auto). Also gives the video length from the last caption. Definitive errors (`TRANSCRIPTS_DISABLED`, `VIDEO_UNAVAILABLE`, `AGE_RESTRICTED`) skip Firecrawl immediately so the watch pass can run without delay.
+2. Firecrawl scrape of the watch page (stealth proxy, `waitFor`, uncached, up to 3 tries on transient `Error 401` shells; stops immediately after 1 try if a real watch page has no `## Transcript` section). Reads the `## Transcript` section and the video length from scrape metadata.
 3. Neither worked → no transcript. The watch pass can still cover the video.
 
 `youtu.be`, `/shorts/`, `/embed/`, `/live/`, and `watch?v=` URLs all normalise to one canonical URL, so they share a cache entry.
@@ -263,10 +266,12 @@ If `AUTOMEM_ENDPOINT` is unset or unreachable, the read-history record is append
 |----------|---------|---------|
 | `READ_CACHE_DIR` | `~/data/read-cache` | Where cached URL bodies live |
 | `READ_FEEDS_DIR` | `~/data/feeds` | Where feed subscriptions and items live |
+| `TREG_API_KEY` | (unset) | Optional Treg API token (`X-Treg-Token`) for social URLs and blocked-page fallback (`TREG_TOKEN` also accepted) |
+| `TREG_BASE_URL` | `https://treg.to` | Optional Treg API base URL |
 | `AUTOMEM_ENDPOINT` | (unset) | AutoMem HTTP base URL, e.g. `http://127.0.0.1:8001` |
 | `AUTOMEM_API_KEY` | (unset) | Bearer token if your AutoMem requires auth |
 
-Cached entries with body shorter than 500 chars are flagged as broken. The skill exits with code 3 and a `CACHE_BROKEN` message — retry with `--force` to re-fetch.
+Cached entries with body shorter than 500 chars are flagged as broken (10 chars for `kind: social` or `via: treg` entries). The skill exits with code 3 and a `CACHE_BROKEN` message — retry with `--force` to re-fetch.
 
 ## Error Handling
 

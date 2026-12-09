@@ -138,7 +138,10 @@ async function fetchTranscriptViaFirecrawl(videoId) {
     const extracted = extractTranscriptFromMarkdown(md);
     durationSeconds = scrapedDurationSeconds(md, scraped.metadata) ?? durationSeconds ?? extracted?.durationSeconds ?? null;
     if (extracted) return { text: extracted.text, durationSeconds };
-    if (md && !md.trimStart().startsWith('Error 401')) sawRealPage = true;
+    if (md && !md.trimStart().startsWith('Error 401')) {
+      sawRealPage = true;
+      break; // A real watch page without captions will not gain a transcript on retry.
+    }
   }
   const why = sawRealPage
     ? 'video has no transcript'
@@ -172,6 +175,8 @@ export async function readYouTube(url) {
   const base = { title: meta.title, byline: meta.author, source: meta.author, video_id: videoId };
   const errors = [];
 
+  const DEFINITIVE_NO_TRANSCRIPT = new Set(['TRANSCRIPTS_DISABLED', 'VIDEO_UNAVAILABLE', 'AGE_RESTRICTED']);
+  let definitiveNoTranscript = false;
   try {
     const direct = fetchTranscriptDirect(videoId);
     return {
@@ -183,10 +188,13 @@ export async function readYouTube(url) {
     };
   } catch (e) {
     errors.push(`direct: ${e.message}`);
+    if (DEFINITIVE_NO_TRANSCRIPT.has(e.code)) definitiveNoTranscript = true;
   }
 
   let durationSeconds = null;
-  if (firecrawlConfigured()) {
+  if (definitiveNoTranscript) {
+    errors.push('firecrawl: skipped (video has captions disabled or is unavailable)');
+  } else if (firecrawlConfigured()) {
     try {
       const fc = await fetchTranscriptViaFirecrawl(videoId);
       return { ...base, body: fc.text, transcript_via: 'firecrawl', duration_seconds: fc.durationSeconds };

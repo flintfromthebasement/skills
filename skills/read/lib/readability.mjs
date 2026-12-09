@@ -1,6 +1,7 @@
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { firecrawlConfigured, readArticleViaFirecrawl } from './firecrawl.mjs';
+import { isTregConfigured, readViaTreg } from './treg.mjs';
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; ReadSkill/0.3; +https://github.com/flintfromthebasement/skills)';
 const FETCH_TIMEOUT_MS = 20000;
@@ -69,16 +70,30 @@ async function fetchDirect(url) {
   };
 }
 
-/** Direct fetch + Readability, then Firecrawl when the page is blocked, broken, or JS-only. */
+/** Direct fetch + Readability, then Firecrawl and optional Treg extract when blocked or JS-only. */
 export async function fetchArticle(url) {
   try {
     return await fetchDirect(url);
   } catch (err) {
-    if (!fallbackWorthy(err) || !firecrawlConfigured()) throw err;
-    try {
-      return await readArticleViaFirecrawl(url);
-    } catch (fbErr) {
-      throw new ReadError(`${err.message}; Firecrawl fallback also failed: ${fbErr.message}`, err.code, err.status);
+    if (!fallbackWorthy(err)) throw err;
+    const notes = [];
+    if (firecrawlConfigured()) {
+      try {
+        return await readArticleViaFirecrawl(url);
+      } catch (fbErr) {
+        notes.push(`Firecrawl fallback failed: ${fbErr.message}`);
+      }
     }
+    if (isTregConfigured()) {
+      try {
+        const treg = await readViaTreg(url, { mode: 'extract' });
+        if (treg) return treg;
+        notes.push('Treg extract returned empty');
+      } catch (tregErr) {
+        notes.push(`Treg fallback failed: ${tregErr.message}`);
+      }
+    }
+    if (notes.length === 0) throw err;
+    throw new ReadError(`${err.message}; ${notes.join('; ')}`, err.code, err.status);
   }
 }

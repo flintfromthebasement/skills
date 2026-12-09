@@ -7,6 +7,7 @@ import yaml from 'js-yaml';
 
 const DEFAULT_CACHE_DIR = path.join(homedir(), 'data', 'read-cache');
 const MIN_VALID_BODY_CHARS = 500;
+const MIN_VALID_SOCIAL_CHARS = 10;
 
 export function getCacheDir() {
   const dir = process.env.READ_CACHE_DIR || DEFAULT_CACHE_DIR;
@@ -46,7 +47,11 @@ export async function readCache(url) {
   }
   const { frontmatter, body } = parseFrontmatter(raw);
   const trimmed = body.trim();
-  if (trimmed.length < MIN_VALID_BODY_CHARS) {
+  const minChars =
+    frontmatter.kind === 'social' || frontmatter.via === 'treg'
+      ? MIN_VALID_SOCIAL_CHARS
+      : MIN_VALID_BODY_CHARS;
+  if (trimmed.length < minChars) {
     return { status: 'broken', file, frontmatter, body: trimmed, bodyChars: trimmed.length };
   }
   return { status: 'hit', file, frontmatter, body: trimmed, bodyChars: trimmed.length };

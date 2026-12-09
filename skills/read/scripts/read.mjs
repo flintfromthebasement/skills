@@ -20,6 +20,7 @@
 import yaml from 'js-yaml';
 import { readCache, writeCache, readWatchCache, writeWatchCache } from '../lib/cache.mjs';
 import { fetchArticle } from '../lib/readability.mjs';
+import { isTregConfigured, isTregSocialUrl, readViaTreg } from '../lib/treg.mjs';
 import { isYouTubeUrl, canonicalYouTubeUrl, readYouTube } from '../lib/youtube.mjs';
 import {
   watchConfig,
@@ -129,7 +130,8 @@ async function runRead(argv) {
     process.exit(1);
   }
 
-  const kind = isYouTubeUrl(rawUrl) ? 'youtube' : 'article';
+  const social = isTregSocialUrl(rawUrl);
+  const kind = isYouTubeUrl(rawUrl) ? 'youtube' : social ? 'social' : 'article';
   const url = kind === 'youtube' ? canonicalYouTubeUrl(rawUrl) : rawUrl;
   const requestedDepth = flags.depth;
   let cacheStatus = 'miss';
@@ -154,7 +156,14 @@ async function runRead(argv) {
   if (cacheStatus === 'miss') {
     let fetched;
     try {
-      fetched = kind === 'youtube' ? await readYouTube(url) : await fetchArticle(url);
+      if (kind === 'youtube') {
+        fetched = await readYouTube(url);
+      } else if (social && isTregConfigured()) {
+        fetched = await readViaTreg(url, { mode: 'social' });
+        if (!fetched) fetched = await fetchArticle(url);
+      } else {
+        fetched = await fetchArticle(url);
+      }
     } catch (err) {
       const payload = { ok: false, error: err.code || 'FETCH_FAILED', message: err.message, url };
       if (flags.json) emitJson(payload);
@@ -170,7 +179,10 @@ async function runRead(argv) {
             via: fetched.transcript_via ?? undefined,
             transcript_language: fetched.transcript_language ?? undefined,
           }
-        : { via: fetched.via };
+        : {
+            via: fetched.via,
+            ...(fetched.endpoint ? { treg_endpoint: fetched.endpoint } : {}),
+          };
     if (body) {
       const written = await writeCache(url, { ...fetched, kind, extra: JSON.parse(JSON.stringify(extra)) });
       frontmatter = written.frontmatter;

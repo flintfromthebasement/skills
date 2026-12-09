@@ -85,7 +85,12 @@ fi
 if [[ -n "${FIRECRAWL_API_KEY:-}" ]]; then
   log "FIRECRAWL_API_KEY set — Firecrawl fallback enabled for blocked articles and YouTube captions"
 else
-  log "FIRECRAWL_API_KEY not set — no fallback for bot-blocked pages or failed YouTube captions"
+  log "FIRECRAWL_API_KEY not set — no Firecrawl fallback for bot-blocked pages or failed YouTube captions"
+fi
+if [[ -n "${TREG_API_KEY:-}${TREG_TOKEN:-}" ]]; then
+  log "TREG_API_KEY / TREG_TOKEN set — Treg enabled for Reddit, LinkedIn, Instagram, X/Twitter, TikTok, and web.extract fallback"
+else
+  log "TREG_API_KEY / TREG_TOKEN not set — optional Treg social/fallback reader disabled"
 fi
 if [[ -n "${GEMINI_API_KEY:-}${GOOGLE_AI_API_KEY:-}" ]]; then
   log "Gemini key set — YouTube watch classifier + video watching enabled"
