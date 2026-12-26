@@ -14,7 +14,7 @@ Works in three environments:
 | Environment | How to run |
 | --- | --- |
 | **Chat only** (ChatGPT, Claude.ai, any paste-the-skill chat) | Follow the phases in conversation. Deliver final lyrics in the [chat output block](#chat-only-output). No tools required. |
-| **Coding agent with a workspace** (Claude Code, Codex, Cursor, etc.) | Same phases. Save drafts under `notes/` if useful; final lyrics to `lyrics/<slug>-lyrics.txt` (or `artifacts/` if that folder already exists). |
+| **Coding agent / Antigravity workspace** (Claude Code, Codex, Antigravity, Cursor, pi) | Same phases. Put every song in its own project folder `songs/<slug>/` (`craft-log.md`, `lyrics.txt`, `style-prompt.txt`, `demo.*`, `feedback.md`, `lyrics-<spin>.txt`, and audio renders) so you can browse the song directly instead of scattering files into an artifact folder. |
 | **This repo checked out** | Optionally run `scripts/scan-cliches.py` on a draft before shipping. |
 
 ## Context Gate — before Phase 0
@@ -172,16 +172,29 @@ Combine per section, three layers max — character, delivery, energy:
 
 Tag lightly in Phase 1 (structure only), fully in Phase 4, simplify over-stacked tags in Phase 5.
 
+## Multi-Model & Harness Spins (Antigravity / CLI Sessions)
+
+When working in Antigravity or another CLI session, you can route individual phases or alternate takes through a different model or harness whenever the user wants a specific spin — without skipping the phased process:
+
+- **Good split points:** Phase 1 messy draft (divergent raw material), Phase 4 alternate verse/chorus pass, Phase 5 critique/punch-up, or a full alternate voice pass.
+- **How to route:** shell out to whichever harness/provider the user asks for — e.g. `pi` with an official provider login (Kimi, Grok), `pi --provider openrouter --model <id>` for other models (GLM, DeepSeek, etc.), Claude, or Codex. Pass the brief, audio/cadence notes, and the current draft or seed.
+- **Where outputs land:** save alternate drafts as `songs/<slug>/lyrics-<spin>.txt` (e.g. `lyrics-kimi.txt`, `lyrics-alt.txt`) and critiques as `songs/<slug>/feedback.md` alongside the primary `lyrics.txt` and `craft-log.md`.
+- **Keep the deterministic gates:** every spin that becomes a deliverable still gets logged in `craft-log.md` and run through `scripts/scan-cliches.py` before shipping.
+
 ## Output
 
-### Workspace / coding-agent output
+### Workspace / Antigravity / coding-agent output
 
-Final deliverable path (pick one convention and stick to it):
+Preferred layout — one self-contained project folder per song, **`songs/<slug>/`**:
 
-- `lyrics/<slug>-lyrics.txt` — preferred generic path
-- `artifacts/<slug>-lyrics.txt` — fine if the project already uses an artifacts folder
+- `songs/<slug>/craft-log.md` — Phases 0–8 (cliché notes, raw Phase 1 draft, seed, structure, canon passes, scan log)
+- `songs/<slug>/lyrics.txt` — final copy-paste-ready plain-text Suno lyrics (bracket-tagged, no markdown fences)
+- `songs/<slug>/style-prompt.txt` — paired Suno style prompt & settings (when used with `suno-prompt`)
+- `songs/<slug>/demo.*` — uploaded reference audio or scratch vocal memo (optional)
+- `songs/<slug>/feedback.md` / `songs/<slug>/lyrics-<variant>.txt` — critiques and alternate model/collaborator passes (optional)
+- `songs/<slug>/<take>.mp3` — rendered audio takes (optional)
 
-Plain text, bracket-tagged, copy-paste ready for Suno. No markdown fences inside the file.
+Use a flat `lyrics/<slug>-lyrics.txt` only in repos that already standardize on a `lyrics/` folder. Avoid dumping working song files into a generic `artifacts/` directory.
 
 After emitting, post **2–4 sentences of craft notes** in chat: the seed, the structure letter and why, the rhyme scheme, the vowel approach if one was used, and anything cut that hurt. Then invite iteration.
 
