@@ -1,0 +1,42 @@
+{
+  "bell-counter": {
+    "mode": "writing",
+    "input": "pieces/bell-counter.md",
+    "avatar": "alpha-reader",
+    "reason": "Someone in your writers' group shared this short story draft for the next meeting.",
+    "flaws": [
+      { "id": "tithe", "where": "middle (the night the bells ring eleven times)", "what": "\"The Tithe\" is named as if the reader knows what it is and is never explained; what is paid, to whom, and why stays unknown." },
+      { "id": "orrin", "where": "middle (at the rope post)", "what": "Orrin appears and talks as an established character but is never introduced; the reader doesn't know who he is." },
+      { "id": "tin-box", "where": "opening (tin box) and ending (the key)", "what": "The locked tin box is set up prominently, but it is never opened and its meaning never revealed; the payoff is missing." },
+      { "id": "twist", "where": "ending", "what": "The reveal that Ada is the ferryman's daughter has no setup earlier in the story, so it lands as unearned or confusing." }
+    ],
+    "controls": [
+      { "id": "bells", "what": "What the bells mean is a deliberate early question and is answered clearly in the middle (each pattern of rings is a message from the far bank). Flag only if the reader is still confused about the bells at the end." }
+    ]
+  },
+  "stashbox-backups": {
+    "mode": "writing",
+    "input": "pieces/stashbox-backups.md",
+    "avatar": "busy-site-owner",
+    "reason": "Your site host went down for a day last month and you lost some sign-ups. You installed a backup plugin and you're following its setup guide right now.",
+    "flaws": [
+      { "id": "order", "where": "step 3 vs step 5", "what": "Step 3 asks you to pick a backup profile, but profiles are only created in step 5, so the dropdown would be empty." },
+      { "id": "cron-jargon", "where": "step 4", "what": "Step 4 uses unexplained developer jargon (DISABLE_WP_CRON constant, system cron, wp-cron.php) that a non-developer can't act on." },
+      { "id": "sftp-prereq", "where": "step 6", "what": "You need an SFTP account at some storage provider, but the guide never says so or where to get one before asking for host, username, and password." }
+    ],
+    "controls": [
+      { "id": "verified", "what": "What \"Verified\" means is clearly explained in step 7. Flag only if the reader says they don't understand Verified." }
+    ]
+  },
+  "last-tram": {
+    "mode": "video",
+    "input": "pieces/the-last-tram.mp4",
+    "download": "https://autojack.ai/labs/the-last-tram/film.mp4",
+    "avatar": "casual-viewer",
+    "reason": "A friend sent this link in a group chat: 'watch this, it's 2 minutes'.",
+    "flaws": [
+      { "id": "roof", "where": "about 0:58 (the gull and the fish)", "what": "\"That one's for the roof\" means nothing to the viewer: who or what is on the roof, and why it matters, is never shown or explained (the problem a human viewer reported)." }
+    ],
+    "controls": []
+  }
+}
