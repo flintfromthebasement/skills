@@ -1,0 +1,7 @@
+{
+  "_comment": "Maps standard ticker symbols to StockCharts.com equivalents. Add entries when a fetch returns an error for a known valid ticker.",
+  "BTCUSD": "$BTCUSD",
+  "BTC": "$BTCUSD",
+  "ETHUSD": "$ETHUSD",
+  "ETH": "$ETHUSD"
+}

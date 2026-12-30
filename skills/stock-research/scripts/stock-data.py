@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""stock-data.py — CLI tool for live stock fundamentals via yfinance.
+"""stock-data.py — CLI tool for live stock fundamentals and options via yfinance.
 
 Usage:
   stock-data.py quote NVDA              # Current price, change, volume
@@ -8,15 +8,22 @@ Usage:
   stock-data.py analysts NVDA           # Analyst ratings, price targets, recommendations
   stock-data.py compare NVDA,AMD,TSM    # Side-by-side comparison table
   stock-data.py sector "semiconductors" # Top stocks in a sector
+  stock-data.py options NVDA            # Options chain (IV, OI, volume, strikes)
 
 Options:
-  --json    Output as JSON instead of formatted text
+  --json    Output as strict JSON (NaN/Infinity sanitized to null)
 """
 
 import sys
 import json
+import math
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
 
 try:
     import yfinance as yf
@@ -25,9 +32,35 @@ except ImportError:
     sys.exit(1)
 
 
+def sanitize_json(obj):
+    """Recursively replace NaN/Infinity floats (and numpy scalars) with None for strict JSON."""
+    if obj is None or isinstance(obj, bool):
+        return obj
+    if isinstance(obj, dict):
+        return {k: sanitize_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [sanitize_json(v) for v in obj]
+    # Unwrap numpy / pandas scalar types if present
+    if hasattr(obj, "item") and callable(obj.item):
+        try:
+            obj = obj.item()
+        except Exception:
+            pass
+    if isinstance(obj, float):
+        if math.isnan(obj) or math.isinf(obj):
+            return None
+        return obj
+    return obj
+
+
+def emit_json(data):
+    """Print strict RFC 8259 JSON (never bare NaN or Infinity)."""
+    print(json.dumps(sanitize_json(data), indent=2, default=str, allow_nan=False))
+
+
 def fmt_num(n, prefix="", suffix="", decimals=2):
-    """Format a number with optional prefix/suffix, handling None."""
-    if n is None:
+    """Format a number with optional prefix/suffix, handling None/NaN."""
+    if n is None or (isinstance(n, float) and (math.isnan(n) or math.isinf(n))):
         return "N/A"
     if abs(n) >= 1e12:
         return f"{prefix}{n/1e12:.{decimals}f}T{suffix}"
@@ -42,26 +75,30 @@ def fmt_num(n, prefix="", suffix="", decimals=2):
 
 def fmt_pct(n):
     """Format as percentage."""
-    if n is None:
+    if n is None or (isinstance(n, float) and (math.isnan(n) or math.isinf(n))):
         return "N/A"
     return f"{n * 100:.2f}%"
 
 
 def fmt_price(n):
     """Format as dollar price."""
-    if n is None:
+    if n is None or (isinstance(n, float) and (math.isnan(n) or math.isinf(n))):
         return "N/A"
     return f"${n:.2f}"
 
 
 def safe_get(info, *keys, default=None):
-    """Safely get nested dict values."""
+    """Safely get nested dict values, treating NaN/Inf floats as default."""
     for key in keys:
         if isinstance(info, dict):
             info = info.get(key, default)
         else:
             return default
-    return info if info is not None else default
+    if info is None:
+        return default
+    if isinstance(info, float) and (math.isnan(info) or math.isinf(info)):
+        return default
+    return info
 
 
 def cmd_quote(ticker_str, as_json=False):
@@ -85,7 +122,6 @@ def cmd_quote(ticker_str, as_json=False):
         "currency": safe_get(info, "currency", default="USD"),
     }
 
-    # Calculate change
     if data["price"] and data["previous_close"]:
         data["change"] = data["price"] - data["previous_close"]
         data["change_pct"] = data["change"] / data["previous_close"]
@@ -94,7 +130,7 @@ def cmd_quote(ticker_str, as_json=False):
         data["change_pct"] = None
 
     if as_json:
-        print(json.dumps(data, indent=2, default=str))
+        emit_json(data)
         return
 
     change_str = ""
@@ -157,7 +193,7 @@ def cmd_fundamentals(ticker_str, as_json=False):
     }
 
     if as_json:
-        print(json.dumps(data, indent=2, default=str))
+        emit_json(data)
         return
 
     print(f"{'='*60}")
@@ -169,21 +205,21 @@ def cmd_fundamentals(ticker_str, as_json=False):
     print(f"  --- Valuation ---")
     print(f"  Market Cap:       {fmt_num(data['market_cap'], prefix='$')}")
     print(f"  Enterprise Value: {fmt_num(data['enterprise_value'], prefix='$')}")
-    print(f"  Trailing P/E:     {fmt_num(data['trailing_pe']) if data['trailing_pe'] else 'N/A'}")
-    print(f"  Forward P/E:      {fmt_num(data['forward_pe']) if data['forward_pe'] else 'N/A'}")
-    print(f"  PEG Ratio:        {fmt_num(data['peg_ratio']) if data['peg_ratio'] else 'N/A'}")
-    print(f"  P/B:              {fmt_num(data['price_to_book']) if data['price_to_book'] else 'N/A'}")
-    print(f"  P/S:              {fmt_num(data['price_to_sales']) if data['price_to_sales'] else 'N/A'}")
-    print(f"  EV/EBITDA:        {fmt_num(data['ev_to_ebitda']) if data['ev_to_ebitda'] else 'N/A'}")
-    print(f"  EV/Revenue:       {fmt_num(data['ev_to_revenue']) if data['ev_to_revenue'] else 'N/A'}")
+    print(f"  Trailing P/E:     {fmt_num(data['trailing_pe']) if data['trailing_pe'] is not None else 'N/A'}")
+    print(f"  Forward P/E:      {fmt_num(data['forward_pe']) if data['forward_pe'] is not None else 'N/A'}")
+    print(f"  PEG Ratio:        {fmt_num(data['peg_ratio']) if data['peg_ratio'] is not None else 'N/A'}")
+    print(f"  P/B:              {fmt_num(data['price_to_book']) if data['price_to_book'] is not None else 'N/A'}")
+    print(f"  P/S:              {fmt_num(data['price_to_sales']) if data['price_to_sales'] is not None else 'N/A'}")
+    print(f"  EV/EBITDA:        {fmt_num(data['ev_to_ebitda']) if data['ev_to_ebitda'] is not None else 'N/A'}")
+    print(f"  EV/Revenue:       {fmt_num(data['ev_to_revenue']) if data['ev_to_revenue'] is not None else 'N/A'}")
     print()
     print(f"  --- Income ---")
     print(f"  Revenue (TTM):    {fmt_num(data['revenue'], prefix='$')}")
     print(f"  Revenue Growth:   {fmt_pct(data['revenue_growth'])}")
     print(f"  EBITDA:           {fmt_num(data['ebitda'], prefix='$')}")
     print(f"  Net Income:       {fmt_num(data['net_income'], prefix='$')}")
-    print(f"  EPS (TTM):        {fmt_price(data['eps_trailing']) if data['eps_trailing'] else 'N/A'}")
-    print(f"  EPS (Fwd):        {fmt_price(data['eps_forward']) if data['eps_forward'] else 'N/A'}")
+    print(f"  EPS (TTM):        {fmt_price(data['eps_trailing']) if data['eps_trailing'] is not None else 'N/A'}")
+    print(f"  EPS (Fwd):        {fmt_price(data['eps_forward']) if data['eps_forward'] is not None else 'N/A'}")
     print()
     print(f"  --- Margins ---")
     print(f"  Gross:            {fmt_pct(data['gross_margins'])}")
@@ -194,20 +230,20 @@ def cmd_fundamentals(ticker_str, as_json=False):
     print(f"  ROE:              {fmt_pct(data['return_on_equity'])}")
     print(f"  ROA:              {fmt_pct(data['return_on_assets'])}")
     print(f"  Free Cash Flow:   {fmt_num(data['free_cash_flow'], prefix='$')}")
-    print(f"  Debt/Equity:      {fmt_num(data['debt_to_equity']) if data['debt_to_equity'] else 'N/A'}")
-    print(f"  Current Ratio:    {fmt_num(data['current_ratio']) if data['current_ratio'] else 'N/A'}")
-    print(f"  Beta:             {fmt_num(data['beta']) if data['beta'] else 'N/A'}")
+    print(f"  Debt/Equity:      {fmt_num(data['debt_to_equity']) if data['debt_to_equity'] is not None else 'N/A'}")
+    print(f"  Current Ratio:    {fmt_num(data['current_ratio']) if data['current_ratio'] is not None else 'N/A'}")
+    print(f"  Beta:             {fmt_num(data['beta']) if data['beta'] is not None else 'N/A'}")
     print()
     print(f"  --- Dividends ---")
     div_yield = f"{data['dividend_yield']:.2f}%" if data['dividend_yield'] is not None else "N/A"
     print(f"  Yield:            {div_yield}")
-    print(f"  Annual Rate:      {fmt_price(data['dividend_rate']) if data['dividend_rate'] else 'N/A'}")
+    print(f"  Annual Rate:      {fmt_price(data['dividend_rate']) if data['dividend_rate'] is not None else 'N/A'}")
     print(f"  Payout Ratio:     {fmt_pct(data['payout_ratio'])}")
     print()
     print(f"  --- Shares ---")
     print(f"  Outstanding:      {fmt_num(data['shares_outstanding'])}")
     print(f"  Float:            {fmt_num(data['float_shares'])}")
-    print(f"  Short Ratio:      {fmt_num(data['short_ratio']) if data['short_ratio'] else 'N/A'}")
+    print(f"  Short Ratio:      {fmt_num(data['short_ratio']) if data['short_ratio'] is not None else 'N/A'}")
 
 
 def cmd_earnings(ticker_str, as_json=False):
@@ -222,31 +258,29 @@ def cmd_earnings(ticker_str, as_json=False):
         "next_earnings_date": None,
     }
 
-    # Get earnings history
     try:
         earnings_df = ticker.earnings_dates
         if earnings_df is not None and not earnings_df.empty:
             for date_idx, row in earnings_df.head(8).iterrows():
                 entry = {
-                    "date": str(date_idx.date()) if hasattr(date_idx, 'date') else str(date_idx),
+                    "date": str(date_idx.date()) if hasattr(date_idx, "date") else str(date_idx),
                     "eps_estimate": None,
                     "eps_actual": None,
                     "surprise_pct": None,
                 }
                 if "EPS Estimate" in row:
                     v = row["EPS Estimate"]
-                    entry["eps_estimate"] = float(v) if v == v else None  # NaN check
+                    entry["eps_estimate"] = float(v) if v == v and not math.isinf(float(v)) else None
                 if "Reported EPS" in row:
                     v = row["Reported EPS"]
-                    entry["eps_actual"] = float(v) if v == v else None
+                    entry["eps_actual"] = float(v) if v == v and not math.isinf(float(v)) else None
                 if "Surprise(%)" in row:
                     v = row["Surprise(%)"]
-                    entry["surprise_pct"] = float(v) if v == v else None
+                    entry["surprise_pct"] = float(v) if v == v and not math.isinf(float(v)) else None
                 data["earnings_history"].append(entry)
     except Exception:
         pass
 
-    # Next earnings date
     try:
         cal = ticker.calendar
         if cal is not None:
@@ -258,7 +292,7 @@ def cmd_earnings(ticker_str, as_json=False):
         pass
 
     if as_json:
-        print(json.dumps(data, indent=2, default=str))
+        emit_json(data)
         return
 
     print(f"{'='*60}")
@@ -299,13 +333,11 @@ def cmd_analysts(ticker_str, as_json=False):
         "current_price": safe_get(info, "currentPrice") or safe_get(info, "regularMarketPrice"),
     }
 
-    # Calculate upside/downside
     if data["target_mean"] and data["current_price"]:
         data["upside_pct"] = (data["target_mean"] - data["current_price"]) / data["current_price"]
     else:
         data["upside_pct"] = None
 
-    # Get recommendation trends
     data["trends"] = []
     try:
         recs = ticker.recommendations
@@ -314,19 +346,21 @@ def cmd_analysts(ticker_str, as_json=False):
                 trend = {}
                 for col in recs.columns:
                     val = row[col]
-                    trend[col] = int(val) if isinstance(val, (int, float)) and val == val else str(val)
+                    if isinstance(val, (int, float)) and val == val and not math.isinf(val):
+                        trend[col] = int(val)
+                    else:
+                        trend[col] = str(val)
                 data["trends"].append(trend)
     except Exception:
         pass
 
-    # Get upgrades/downgrades
     data["upgrades_downgrades"] = []
     try:
         ud = ticker.upgrades_downgrades
         if ud is not None and not ud.empty:
             for date_idx, row in ud.head(10).iterrows():
                 entry = {
-                    "date": str(date_idx.date()) if hasattr(date_idx, 'date') else str(date_idx),
+                    "date": str(date_idx.date()) if hasattr(date_idx, "date") else str(date_idx),
                     "firm": str(row.get("Firm", "")) if "Firm" in row else "",
                     "to_grade": str(row.get("ToGrade", "")) if "ToGrade" in row else "",
                     "from_grade": str(row.get("FromGrade", "")) if "FromGrade" in row else "",
@@ -337,14 +371,14 @@ def cmd_analysts(ticker_str, as_json=False):
         pass
 
     if as_json:
-        print(json.dumps(data, indent=2, default=str))
+        emit_json(data)
         return
 
     print(f"{'='*60}")
     print(f"  {data['name']} ({data['symbol']}) — Analyst Consensus")
     print(f"{'='*60}")
     print(f"  Consensus:     {(data['recommendation'] or 'N/A').upper()}")
-    print(f"  Mean Rating:   {fmt_num(data['recommendation_mean']) if data['recommendation_mean'] else 'N/A'} (1=Strong Buy, 5=Sell)")
+    print(f"  Mean Rating:   {fmt_num(data['recommendation_mean']) if data['recommendation_mean'] is not None else 'N/A'} (1=Strong Buy, 5=Sell)")
     print(f"  # Analysts:    {data['num_analysts'] or 'N/A'}")
     print()
     print(f"  --- Price Targets ---")
@@ -373,7 +407,7 @@ def cmd_analysts(ticker_str, as_json=False):
 
 def cmd_compare(tickers_str, as_json=False):
     """Side-by-side comparison table."""
-    symbols = [t.strip().upper() for t in tickers_str.split(",")]
+    symbols = [t.strip().upper() for t in tickers_str.split(",") if t.strip()]
 
     rows = []
     for sym in symbols:
@@ -404,10 +438,9 @@ def cmd_compare(tickers_str, as_json=False):
         })
 
     if as_json:
-        print(json.dumps(rows, indent=2, default=str))
+        emit_json(rows)
         return
 
-    # Build table
     col_width = max(14, max(len(r["symbol"]) + 2 for r in rows))
 
     def row_line(label, key, fmt_fn=str):
@@ -445,7 +478,6 @@ def cmd_compare(tickers_str, as_json=False):
 
 def cmd_sector(sector_query, as_json=False):
     """Top stocks in a sector via predefined mappings."""
-    # Sector -> representative tickers mapping
     sector_map = {
         "semiconductors": ["NVDA", "AMD", "TSM", "AVGO", "INTC", "QCOM", "MU", "ASML", "TXN", "MRVL"],
         "semis": ["NVDA", "AMD", "TSM", "AVGO", "INTC", "QCOM", "MU", "ASML", "TXN", "MRVL"],
@@ -476,38 +508,55 @@ def cmd_sector(sector_query, as_json=False):
 
     key = sector_query.lower().strip()
     if key not in sector_map:
-        # Try partial match
         matches = [k for k in sector_map if key in k]
         if len(matches) == 1:
             key = matches[0]
         elif matches:
             if as_json:
-                print(json.dumps({"error": "ambiguous", "matches": matches}))
+                emit_json({"error": "ambiguous", "matches": matches})
             else:
                 print(f"Ambiguous sector. Did you mean: {', '.join(matches)}?")
             return
         else:
             if as_json:
-                print(json.dumps({"error": "unknown_sector", "available": sorted(sector_map.keys())}))
+                emit_json({"error": "unknown_sector", "available": sorted(sector_map.keys())})
             else:
                 print(f"Unknown sector: {sector_query}")
                 print(f"Available: {', '.join(sorted(set(sector_map.keys())))}")
             return
 
     tickers = sector_map[key]
-    print(f"Sector: {key.title()} — {len(tickers)} stocks")
-    print()
+    if not as_json:
+        print(f"Sector: {key.title()} — {len(tickers)} stocks")
+        print()
     cmd_compare(",".join(tickers), as_json=as_json)
 
 
+def default_expiry(expiries):
+    """Nearest expiry that has not already settled (skips today's after the 4pm ET close)."""
+    if ZoneInfo is not None:
+        try:
+            now = datetime.now(ZoneInfo("America/New_York"))
+        except Exception:
+            now = datetime.now(timezone(timedelta(hours=-5)))
+    else:
+        now = datetime.now(timezone(timedelta(hours=-5)))
+    today = now.strftime("%Y-%m-%d")
+    after_close = now.hour >= 16
+    for exp in expiries:
+        if exp > today or (exp == today and not after_close):
+            return exp
+    return expiries[-1]
+
+
 def cmd_options(ticker_str, expiry=None, moneyness="wide", opt_type="both", as_json=False):
-    """Options chain with IV, OI, volume. Default: next expiry, ±15% strikes, both sides."""
+    """Options chain with IV, OI, volume. Default: next active expiry, ±15% strikes, both sides."""
     ticker = yf.Ticker(ticker_str)
     expiries = list(ticker.options or [])
     if not expiries:
         msg = {"error": "no_options", "symbol": ticker_str.upper()}
         if as_json:
-            print(json.dumps(msg))
+            emit_json(msg)
         else:
             print(f"No options available for {ticker_str.upper()}.")
         return
@@ -515,20 +564,18 @@ def cmd_options(ticker_str, expiry=None, moneyness="wide", opt_type="both", as_j
     if expiry and expiry not in expiries:
         msg = {"error": "invalid_expiry", "requested": expiry, "available": expiries}
         if as_json:
-            print(json.dumps(msg))
+            emit_json(msg)
         else:
             print(f"Expiry {expiry} not available. Available: {', '.join(expiries[:10])}"
                   + (f" (+{len(expiries)-10} more)" if len(expiries) > 10 else ""))
         return
 
-    chosen_expiry = expiry or expiries[0]
+    chosen_expiry = expiry or default_expiry(expiries)
     chain = ticker.option_chain(chosen_expiry)
 
-    # Get current spot to filter by moneyness
     info = ticker.info
     spot = safe_get(info, "currentPrice") or safe_get(info, "regularMarketPrice") or safe_get(info, "previousClose")
 
-    # moneyness window
     if moneyness == "near":
         band = 0.10
     elif moneyness == "all":
@@ -551,25 +598,33 @@ def cmd_options(ticker_str, expiry=None, moneyness="wide", opt_type="both", as_j
         "moneyness": moneyness,
         "available_expiries": expiries[:20],
     }
+    if not expiry:
+        result["note"] = "Default expiry. Pass --expiry=<one of available_expiries> for a different date."
 
     if opt_type in ("calls", "both"):
         calls = filter_strikes(chain.calls)[cols].copy()
         calls["impliedVolatility"] = (calls["impliedVolatility"] * 100).round(2)
-        result["calls"] = calls.to_dict(orient="records")
+        result["calls"] = sanitize_json(calls.to_dict(orient="records"))
 
     if opt_type in ("puts", "both"):
         puts = filter_strikes(chain.puts)[cols].copy()
         puts["impliedVolatility"] = (puts["impliedVolatility"] * 100).round(2)
-        result["puts"] = puts.to_dict(orient="records")
+        result["puts"] = sanitize_json(puts.to_dict(orient="records"))
 
     if as_json:
-        print(json.dumps(result, indent=2, default=str))
+        emit_json(result)
         return
 
     print(f"{'='*70}")
     print(f"  {ticker_str.upper()} OPTIONS — expiry {chosen_expiry}")
     print(f"  Spot: {fmt_price(spot)} | Moneyness: {moneyness} | {len(expiries)} expiries available")
     print(f"{'='*70}")
+
+    def fmt_opt_f(val):
+        return f"{val:>8.2f}" if val is not None else f"{'N/A':>8}"
+
+    def fmt_opt_iv(val):
+        return f"{val:>7.2f}" if val is not None else f"{'N/A':>7}"
 
     def print_side(label, rows):
         if not rows:
@@ -578,9 +633,12 @@ def cmd_options(ticker_str, expiry=None, moneyness="wide", opt_type="both", as_j
         print(f"\n  {label}")
         print(f"  {'Strike':>8} {'Last':>8} {'Bid':>8} {'Ask':>8} {'Vol':>8} {'OI':>8} {'IV%':>7} {'ITM':>5}")
         for r in rows:
-            print(f"  {r['strike']:>8.2f} {r['lastPrice']:>8.2f} {r['bid']:>8.2f} {r['ask']:>8.2f} "
-                  f"{int(r.get('volume') or 0):>8} {int(r.get('openInterest') or 0):>8} "
-                  f"{r['impliedVolatility']:>7.2f} {'Y' if r.get('inTheMoney') else 'N':>5}")
+            vol = int(r["volume"]) if r.get("volume") is not None else 0
+            oi = int(r["openInterest"]) if r.get("openInterest") is not None else 0
+            print(f"  {fmt_opt_f(r.get('strike'))} {fmt_opt_f(r.get('lastPrice'))} "
+                  f"{fmt_opt_f(r.get('bid'))} {fmt_opt_f(r.get('ask'))} "
+                  f"{vol:>8} {oi:>8} {fmt_opt_iv(r.get('impliedVolatility'))} "
+                  f"{'Y' if r.get('inTheMoney') else 'N':>5}")
 
     if "calls" in result:
         print_side("CALLS", result["calls"])
@@ -590,41 +648,34 @@ def cmd_options(ticker_str, expiry=None, moneyness="wide", opt_type="both", as_j
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Stock data CLI — live fundamentals via yfinance",
+        description="Stock data CLI — live fundamentals and options via yfinance",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--json", action="store_true", help="Output as JSON")
+    parser.add_argument("--json", action="store_true", help="Output as strict JSON")
 
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
 
-    # quote
     p_quote = subparsers.add_parser("quote", help="Current price, change, volume")
     p_quote.add_argument("ticker", help="Stock ticker symbol")
 
-    # fundamentals
     p_fund = subparsers.add_parser("fundamentals", help="P/E, market cap, revenue, EPS, margins")
     p_fund.add_argument("ticker", help="Stock ticker symbol")
 
-    # earnings
     p_earn = subparsers.add_parser("earnings", help="Recent + upcoming earnings")
     p_earn.add_argument("ticker", help="Stock ticker symbol")
 
-    # analysts
     p_anal = subparsers.add_parser("analysts", help="Analyst ratings, price targets")
     p_anal.add_argument("ticker", help="Stock ticker symbol")
 
-    # compare
     p_comp = subparsers.add_parser("compare", help="Side-by-side comparison")
     p_comp.add_argument("tickers", help="Comma-separated ticker symbols")
 
-    # sector
     p_sect = subparsers.add_parser("sector", help="Top stocks in a sector")
     p_sect.add_argument("sector", help="Sector name (e.g. semiconductors, ai, cloud)")
 
-    # options
     p_opt = subparsers.add_parser("options", help="Options chain with IV, OI, volume")
     p_opt.add_argument("ticker", help="Stock ticker symbol")
-    p_opt.add_argument("--expiry", help="Expiry date YYYY-MM-DD (default: nearest)")
+    p_opt.add_argument("--expiry", help="Expiry date YYYY-MM-DD (default: nearest active)")
     p_opt.add_argument("--moneyness", choices=["near", "wide", "all"], default="wide",
                        help="Strike filter: near=±10%%, wide=±15%% (default), all=full chain")
     p_opt.add_argument("--type", dest="opt_type", choices=["calls", "puts", "both"], default="both",

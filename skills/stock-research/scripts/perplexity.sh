@@ -1,27 +1,18 @@
 #!/bin/bash
-# perplexity.sh — CLI wrapper for Perplexity AI search API
+# perplexity.sh — Optional CLI wrapper for the Perplexity AI search API.
 # Usage:
 #   perplexity.sh search "query"
 #   perplexity.sh search --recent=week "query"
 #   perplexity.sh summarize "https://example.com/article" [max_words]
 #
-# Optional. Needs PERPLEXITY_API_KEY in the environment (or in ~/.env).
-# This is just a convenience for live news/context — the skill works fine
-# with your agent's own web search if you don't have a Perplexity key.
+# Optional. Reads PERPLEXITY_API_KEY strictly from the environment.
+# The skill works without it — your agent's own web search covers news/context.
 
 set -euo pipefail
 
-# Source ~/.env if it exists (optional — don't fail when it's absent).
-ENV_FILE="${PERPLEXITY_ENV_FILE:-$HOME/.env}"
-if [ -f "$ENV_FILE" ]; then
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-fi
 PERPLEXITY_API_KEY="${PERPLEXITY_API_KEY:-}"
 PERPLEXITY_MODEL="sonar"
 PERPLEXITY_ENDPOINT="https://api.perplexity.ai/chat/completions"
-
-# --- Helpers ---
 
 usage() {
   cat <<'EOF'
@@ -35,12 +26,6 @@ Commands:
 
 Options:
   --recent=PERIOD   Filter results by recency (hour, day, week, month)
-
-Examples:
-  perplexity.sh search "What is the latest on PHP 8.4 features?"
-  perplexity.sh search --recent=week "latest Claude API changes"
-  perplexity.sh summarize "https://example.com/long-article"
-  perplexity.sh summarize "https://example.com/long-article" 300
 EOF
   exit 1
 }
@@ -56,13 +41,11 @@ check_deps() {
 
 check_api_key() {
   if [ -z "$PERPLEXITY_API_KEY" ]; then
-    echo "Error: PERPLEXITY_API_KEY not set. Add it to ~/.env." >&2
+    echo "Error: PERPLEXITY_API_KEY is not set in the environment." >&2
     exit 1
   fi
 }
 
-# Call the Perplexity API
-# Args: $1 = user message, $2 = recency filter (optional)
 call_perplexity() {
   local message="$1"
   local recency="${2:-}"
@@ -79,7 +62,6 @@ call_perplexity() {
       ]
     }')
 
-  # Add recency filter if provided
   if [ -n "$recency" ]; then
     payload=$(echo "$payload" | jq --arg r "$recency" '. + { search_recency_filter: $r }')
   fi
@@ -97,7 +79,6 @@ call_perplexity() {
     exit 1
   fi
 
-  # Check for API error
   local error
   error=$(echo "$response" | jq -r '.error.message // empty' 2>/dev/null)
   if [ -n "$error" ]; then
@@ -105,7 +86,6 @@ call_perplexity() {
     exit 1
   fi
 
-  # Extract answer
   local answer
   answer=$(echo "$response" | jq -r '.choices[0].message.content // empty')
   if [ -z "$answer" ]; then
@@ -116,7 +96,6 @@ call_perplexity() {
 
   echo "$answer"
 
-  # Extract and display citations
   local citations
   citations=$(echo "$response" | jq -r '.citations[]? // empty' 2>/dev/null)
   if [ -n "$citations" ]; then
@@ -130,8 +109,6 @@ call_perplexity() {
     done <<< "$citations"
   fi
 }
-
-# --- Commands ---
 
 cmd_search() {
   local recency=""
@@ -178,8 +155,6 @@ cmd_summarize() {
   local message="Summarize the contents of this URL in ${max_words} words or fewer: ${url}"
   call_perplexity "$message"
 }
-
-# --- Main ---
 
 check_deps
 check_api_key

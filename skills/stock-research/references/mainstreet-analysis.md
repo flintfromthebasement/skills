@@ -1,10 +1,18 @@
 # Mainstreet Analysis — Bottom-Up Valuation
 
-A second mode of the `stock-research` skill, for companies where traditional P/E and P/S benchmarks are **misleading**: monopolies, platform companies, and businesses in genuinely new markets with no real peers. Instead of comparing multiples, you understand the business from the ground up — what they sell, who buys it, how many units, how that grows — and build a revenue/profit model, then work backward to today's fair value.
+A bottom-up mode of the `stock-research` skill for companies where traditional P/E and P/S benchmarks are **misleading**: monopolies, platform companies, hypergrowth leaders, and businesses in genuinely new markets with no real peers. Instead of comparing multiples, understand the business from the ground up — what they sell, who buys it, how many units, how that grows — build a revenue/profit model, and work backward to today's fair value.
 
-Same data tools as standard mode (`scripts/stock-data.py` for price/fundamentals, your agent's web search for units/TAM/capacity). Different valuation engine.
+Same data tools as standard mode (`scripts/stock-data.py` for price/fundamentals, your agent's web search or optional `scripts/perplexity.sh` for units/TAM/capacity). Different valuation engine.
 
 **When to use this instead of the standard four-question framework:** the company is a near-monopoly, a platform with winner-take-most dynamics, or selling into a market that barely existed five years ago — anywhere a "P/E of 15" benchmark tells you nothing useful.
+
+---
+
+## Gotchas
+
+- Don't use this for mature companies with clear peers — the standard four-question framework in `SKILL.md` is better for those.
+- Unit-economics assumptions are highly sensitive. Always show your math and explicitly flag which inputs are reported vs. estimated.
+- TAM estimates vary wildly across sources. Use the most conservative credible source and note the range.
 
 ---
 
@@ -27,15 +35,15 @@ Ask what a smart, curious non-finance person would ask:
 
 ### Step 1 — Gather the facts
 
-Answer each question with real data. Use your agent's web search (or `scripts/perplexity.sh search ...` if you have a key) for:
+Answer each question with real data using your agent's web search (or `scripts/perplexity.sh search ...` if `PERPLEXITY_API_KEY` is set):
 
-- products, unit prices, revenue breakdown
-- key customers, revenue concentration
-- units shipped/sold in recent full years (annual report / 10-K)
-- production capacity, roadmap, future product pipeline
-- analyst revenue/earnings estimates for the next 3 years
+- Products, unit prices, and revenue breakdown
+- Key customers and revenue concentration
+- Units shipped/sold in recent full years (annual report / 10-K)
+- Production capacity, roadmap, and future product pipeline
+- Consensus revenue/earnings estimates for the next 3 years
 
-Pull current price context:
+Pull current price and share-count context:
 
 ```bash
 python3 scripts/stock-data.py quote        TICKER
@@ -46,10 +54,10 @@ python3 scripts/stock-data.py fundamentals TICKER
 
 Start with **units**, not revenue. For each product line:
 
-- units sold in the most recent full year
+- Units sold in the most recent full year
 - ASP (average selling price)
-- realistic annual unit growth (constrained by customer count, capacity, penetration, replacement cycles)
-- new products that could expand units or ASP
+- Realistic annual unit growth (constrained by customer count, capacity, penetration, replacement cycles)
+- New products that could expand units or ASP
 
 Build a table:
 
@@ -59,8 +67,9 @@ Build a table:
 | 20XX+1 | | | | | | | | | | |
 | 20XX+2 | | | | | | | | | | |
 | 20XX+3 | | | | | | | | | | |
+| 20XX+4 | | | | | | | | | | |
 
-Be conservative. **Label every assumption explicitly** and note what has to be true for the model to hold.
+Be conservative. **Label every assumption explicitly** and note what has to be true for the model to hold. Account for share count (and realistic dilution/buybacks) when converting future net income or revenue to per-share price.
 
 ### Step 3 — Derive future valuation
 
@@ -73,10 +82,10 @@ State the multiple rationale — why is this multiple appropriate for *this* bus
 
 ### Step 4 — Discount to today
 
-Using a required annual return (10% is a common hurdle rate; adjust to yours):
+Using a required annual return (10% is a common hurdle rate; adjust to the investor's target):
 
-- bear-case future price ÷ (1.10)^N = today's bear fair value
-- bull-case future price ÷ (1.10)^N = today's bull fair value
+- Bear-case future price ÷ `(1.10)^N` = today's bear fair value
+- Bull-case future price ÷ `(1.10)^N` = today's bull fair value
 
 State the midpoint fair-value range.
 
@@ -87,23 +96,23 @@ Apply to the **bear-case** fair value:
 - 20% haircut → first entry target
 - 30% haircut → strong-conviction entry target
 
-State what the current price implies: is the market pricing in cycle risk, competitive risk, geopolitical risk?
+State what the current price implies: is the market pricing in cycle risk, competitive risk, or geopolitical risk?
 
 ### Step 6 — Key risks to the unit model
 
 Be specific and rank by probability × impact:
 
 - **Demand** — customers pause capex, market saturates
-- **Supply** — can't manufacture fast enough, or a rival appears
+- **Supply** — cannot manufacture fast enough, or a rival appears
 - **Geopolitical** — export controls, tariffs, sanctions
-- **Technology** — the product gets disrupted/obsoleted
+- **Technology** — the product gets disrupted or obsoleted
 - **Concentration** — too few customers
 
 ---
 
 ## Output
 
-A single markdown report:
+Produce a single portable markdown report:
 
 ```markdown
 # TICKER — Mainstreet Analysis (DATE)
@@ -122,7 +131,7 @@ A single markdown report:
 
 _Key assumption: X. What needs to be true: Y._
 
-### What's the stock worth then?
+### What's the Stock Worth Then?
 At [Year] (~$X net income, ~$X revenue):
 - Xx P/E (rationale) → $X/share
 - Xx P/E (rationale) → $X/share
@@ -130,16 +139,21 @@ At [Year] (~$X net income, ~$X revenue):
 
 [Year] fair-value range: $X–$X
 
-### Fair value today
+### Fair Value Today
 Discounted back N years at 10%:
 - Bear: ~$X
 - Bull: ~$X
 Midpoint: ~$X–$X
 Current price ($X) implies the market is pricing in: <what the discount implies>
 
-### Margin-of-safety entry
+### Margin-of-Safety Entry
 - 20% haircut on bear case: ~$X ← first entry
 - 30% haircut on bear case: ~$X ← strong conviction
+
+### Key Risks
+1. <highest probability × impact risk>
+2. <second risk>
+3. <third risk>
 
 ## Bottom Line
 <3–4 sentences. Great business at a fair price, fair business at a great price, or
@@ -149,10 +163,4 @@ shipments, capex guidance, a specific customer)? The entry plan?>
 > Not financial advice. This is an AI research tool — do your own due diligence.
 ```
 
----
-
-## Gotchas
-
-- Don't use this for mature companies — the standard four-question framework in `SKILL.md` is better for those.
-- Unit-economics assumptions are highly sensitive. Always show your math and flag which inputs are reported vs. estimated.
-- TAM estimates vary wildly across sources. Use the most conservative credible source and note the range.
+Once complete, pair this fair-value model with [`references/position-plan.md`](position-plan.md) to build a staged capital deployment plan.

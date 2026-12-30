@@ -1,21 +1,29 @@
 ---
 name: stock-research
-description: End-to-end stock analysis for long-term investors — pulls live fundamentals/quote/earnings/analyst data (yfinance, no API key), generates public technical-analysis chart URLs (StockCharts + Finviz, no image downloads, no auth), and walks a four-question quality+valuation framework to a buy/watch/avoid verdict. Includes a second "Mainstreet" bottom-up mode (references/mainstreet-analysis.md) for monopoly / novel-business-model companies where P/E benchmarks don't apply. Use when asked to research, analyze, chart, or get a technical read on a ticker.
+description: Complete long-term investing toolkit for agents — live fundamentals, quotes, earnings, analyst consensus, peer/sector tables, and options chains via yfinance (no API key), local zero-auth 1240x1001 annotated technical charts (render_chart.py — RSI, log candles, 50/200 DMA, volume, MACD, support/resistance lines), optional Perplexity web/news search, and seven structured workflows (Standard Stock Research, Mainstreet bottom-up DCF, Position Plan, Earnings Review, Sector Thesis, Portfolio Review, and Market Briefing). Use whenever asked to research or analyze a ticker, run TA/charts, model bottom-up fair value, build a staged entry plan, review earnings, analyze a sector, review a portfolio, or produce a market briefing.
 ---
 
-# Stock Research
+# Stock Research & Investing Toolkit
 
-A research workflow for **long-term investors** (3–5 year minimum horizon) — not traders. The edge this skill assumes is patience: accumulating shares of good companies when they're on sale and riding out volatility.
+One portable research toolkit for **long-term investors** (3–5 year minimum horizon) — not day-traders. The edge assumed throughout is patience: accumulating shares of durable businesses at sensible prices and riding out volatility.
 
-It bundles the data and chart tools, then walks a repeatable framework to a verdict. The calling agent does the analysis and synthesis — the scripts just deliver data and URLs.
+The bundled scripts deliver live market data and pixel-crisp local PNG charts with zero API keys; the calling agent does the synthesis and judgment.
 
-## When to Use
+## Mode Routing
 
-- "research TICKER" / "analyze TICKER" / "what do you think of TICKER"
-- "TA on TICKER" / "technical read on TICKER" / "chart TICKER"
-- "is TICKER a buy?" / "is TICKER on sale?"
-- Comparing a stock against peers
-- For **monopoly / platform / brand-new-market** companies where P/E and P/S benchmarks mislead → use **Mainstreet Mode** (see below).
+Pick the mode that matches the user's request. Every mode shares the same data and chart tools (`scripts/stock-data.py`, `scripts/render_chart.py`, and web search / optional `scripts/perplexity.sh`).
+
+| Mode | When to Use | Reference |
+|------|-------------|-----------|
+| **Standard Stock Research** | "research TICKER", "analyze TICKER", "is TICKER a buy?", "TA / charts on TICKER", peer comparison | This file (`SKILL.md`) |
+| **Mainstreet Bottom-Up** | Monopolies, platform leaders, or brand-new markets where P/E and P/S benchmarks mislead ("mainstreet TICKER", "bottom-up valuation", "unit economics") | [`references/mainstreet-analysis.md`](references/mainstreet-analysis.md) |
+| **Position Plan** | Turn prior stock research (and optional Mainstreet fair value) into a staged capital deployment plan ("position plan TICKER", "how do I play TICKER", "entry plan") | [`references/position-plan.md`](references/position-plan.md) |
+| **Earnings Review** | Post-earnings breakdown — reported vs. estimates, guidance, call takeaways, market reaction, thesis impact ("earnings review TICKER", "how did TICKER earnings go") | [`references/earnings-review.md`](references/earnings-review.md) |
+| **Sector Thesis** | Top-down industry analysis — demand/supply dynamics, key players, comparative table, risks ("sector thesis SECTOR", "research the SECTOR sector") | [`references/sector-thesis.md`](references/sector-thesis.md) |
+| **Portfolio Review** | Concentration, sector exposure, correlation risk, and rebalancing ideas ("review my portfolio", "check my positions") — works in `%` weights by default | [`references/portfolio-review.md`](references/portfolio-review.md) |
+| **Market Briefing** | Daily or weekly market snapshot — major indices, sector rotation, movers, macro/Fed, earnings watch ("market briefing", "what happened in the market") | [`references/market-briefing.md`](references/market-briefing.md) |
+
+---
 
 ## Setup
 
@@ -23,113 +31,170 @@ It bundles the data and chart tools, then walks a repeatable framework to a verd
 bash scripts/setup.sh
 ```
 
-Installs `yfinance` (the only hard dependency) and verifies Node is present. Perplexity is optional — the skill works fine with your agent's own web search.
+Verifies `python3`, ensures `yfinance`, `pandas`, `numpy`, and `Pillow>=10.1` are installed, and smoke-tests the scripts. Zero npm packages are required (Node is only needed if you also use the optional `scripts/chart-urls.mjs` link helper).
 
-## The Framework
+### Environment Variables (Optional)
+
+- `PERPLEXITY_API_KEY` — optional key read strictly from the environment for `scripts/perplexity.sh` (live news, earnings reactions, dated catalysts, management track record, and sector trends).
+  - Quotes, fundamentals, earnings numbers, analyst consensus, options chains, and **1yr/3yr/5yr annotated PNG charts (`render_chart.py`) all work completely keyless**.
+  - **When live web search is missing:** if your agent harness does not provide a built-in web search tool AND `PERPLEXITY_API_KEY` is not set in the environment, **never fabricate recent news, earnings commentary, or dated catalysts from training memory**. Run the keyless data + annotated chart pipeline (or report what you can verify directly), explicitly flag that live web/news research requires `PERPLEXITY_API_KEY`, and **ask the user to provide `PERPLEXITY_API_KEY` in the environment** so you can complete full news and catalyst research.
+
+---
+
+## The Core Framework (Standard Mode)
 
 Four questions, in order. The first three decide quality and price; the fourth keeps you honest about your edge.
 
 1. **Is this an exceptional company?** Durable moat (network effects, switching costs, cost advantage, brand, IP), growing/stable revenue, no structural threat (disruption, commoditization, regulation, patent cliff).
 2. **Is management good?** Capital allocation track record, guidance accuracy, insider alignment, no dilution/empire-building red flags.
 3. **Is it on sale?** Default benchmarks for a *mature* company: P/E ~15, P/S ~2x. High, durable growth justifies a higher multiple — say why. Compare to the stock's own history and to peers.
-4. **Is it in your circle of competence?** Do you have real domain knowledge here, or are you guessing? Outside-your-lane plays deserve small positions at most. *(Customize this to your own expertise — it's the question that's personal to the investor.)*
+4. **Is it in your circle of competence?** Do you have real domain knowledge here, or are you guessing? Outside-your-lane plays deserve small positions at most. *(Customize this to the investor's own expertise.)*
 
 ---
 
 ## Part 1 — Data Collection
 
-Run these (in parallel where your harness allows). All use `yfinance`, no API key.
+Run these in parallel where your harness allows. All commands use `yfinance` with **no API key**:
 
 ```bash
-python3 scripts/stock-data.py quote        TICKER     # price, change, volume
-python3 scripts/stock-data.py fundamentals TICKER     # P/E, P/S, market cap, margins, revenue
-python3 scripts/stock-data.py earnings     TICKER     # recent + upcoming earnings, EPS estimates
-python3 scripts/stock-data.py analysts     TICKER     # ratings, price targets, recommendations
-python3 scripts/stock-data.py compare      TICKER,PEER1,PEER2   # side-by-side table
+python3 scripts/stock-data.py quote        TICKER               # price, change, 52w range, volume
+python3 scripts/stock-data.py fundamentals TICKER               # P/E, P/S, EV/EBITDA, margins, FCF, debt
+python3 scripts/stock-data.py earnings     TICKER               # recent + upcoming earnings, EPS surprises
+python3 scripts/stock-data.py analysts     TICKER               # ratings, price targets, upgrades/downgrades
+python3 scripts/stock-data.py compare      TICKER,PEER1,PEER2   # side-by-side peer comparison table
+python3 scripts/stock-data.py sector       "semiconductors"     # preset sector peer table
+python3 scripts/stock-data.py options      TICKER               # options chain (IV, OI, volume, strikes)
 ```
 
-Add `--json` to any command for structured output.
+**Options subcommand flags:**
+- `--expiry=YYYY-MM-DD` — specific expiry date (defaults to the nearest active expiry; automatically skips today's expiry after 4:00 PM ET)
+- `--moneyness=near|wide|all` — strike filter: `near` (±10%), `wide` (±15%, default), `all` (full chain)
+- `--type=calls|puts|both` — option side (default: `both`)
 
-**News & recent context:** use your agent's web search for recent news, the latest earnings reaction, and sector trends. If you have a Perplexity key, `scripts/perplexity.sh search --recent=week "TICKER stock news earnings"` is a convenient shortcut (optional).
+Add `--json` before the subcommand (`python3 scripts/stock-data.py --json quote TICKER`) for strict RFC 8259 JSON (`NaN`/`Infinity` values are sanitized to `null`).
+
+**News, earnings reactions & catalysts:**
+- If `PERPLEXITY_API_KEY` is set: run `bash scripts/perplexity.sh search --recent=week "TICKER stock news earnings catalysts"` (and a second query for management track record / competitive moat if needed).
+- Otherwise use your harness's native web search tool.
+- If neither a native web search tool nor `PERPLEXITY_API_KEY` is available: **do not guess or invent recent news** — explicitly tell the user that `PERPLEXITY_API_KEY` is not set and ask them to add `PERPLEXITY_API_KEY` to the environment for live news/catalyst research (while still delivering all keyless `stock-data.py` metrics and local `render_chart.py` charts).
 
 **Gotchas:**
-- `stock-data.py` can return stale/cached data. If a quote shows `$0` or fundamentals come back empty, re-run.
-- Cross-check analyst price targets against the fundamentals — don't trust a single scraped number.
-- If no peers are obvious, identify 2–3 real competitors yourself; never fabricate tickers.
+- `stock-data.py` can occasionally return stale/empty fields from Yahoo Finance. If a quote shows `$0` or fundamentals come back blank, re-run the command once.
+- Cross-check analyst price targets against live fundamentals — never trust a single web snippet.
+- If no peers are supplied, pick 2–3 real public competitors; never fabricate tickers.
 
 ---
 
-## Part 2 — Charts (URLs, not downloads)
+## Part 2 — Local Annotated Technical Charts (`render_chart.py`)
 
-Generate public chart URLs — nothing is fetched. Open them, or paste them into a chat client that unfurls images.
+`scripts/render_chart.py` renders crisp **1240×1001 SharpCharts-style PNGs locally** from Yahoo Finance data using pure Pillow + numpy + pandas — **zero login, zero browser, zero API key**.
+
+Every chart includes:
+- Full quote header (OHLC, 52-week range, % off high, avg volume, market cap, P/E, EPS, last/next earnings)
+- **RSI(14)** top panel (Wilder smoothing, 30/70 shading)
+- **Log-scale daily candlesticks** with **MA(50)** (blue) and **MA(200)** (red), swing high/low callouts, and volume histogram
+- **MACD(12,26,9)** bottom panel (MACD line, signal line, histogram)
+- Optional **support** (blue dashed + inline price pill) and **resistance** (red dashed + inline price pill) horizontal levels
+
+### Two-Pass Chart Workflow (Default: 1yr, 3yr, and 5yr)
+
+#### Pass 1 — Render plain charts for visual inspection
 
 ```bash
-node scripts/chart-urls.mjs TICKER            # 1yr + 3yr StockCharts + Finviz + interactive link
-node scripts/chart-urls.mjs TICKER --yr=1,3,5 # pick timeframes
-node scripts/chart-urls.mjs TICKER --mn=3     # 3-month zoom
-node scripts/chart-urls.mjs TICKER --style=10dma   # add a 10-day MA (3yr)
-node scripts/chart-urls.mjs BTC               # crypto maps to $BTCUSD
+python3 scripts/render_chart.py TICKER --yr=1 --json --out=charts/TICKER-1yr-plain.png
+python3 scripts/render_chart.py TICKER --yr=3 --json --out=charts/TICKER-3yr-plain.png
 ```
 
-The StockCharts URLs use **public** chart-layout style IDs that bake in RSI(14), MACD(12,26,9), and 50/200-day MAs. Finviz is included as an independent daily cross-check. The interactive link is for a human to open and customize.
+Inspect both PNGs (with your image reader if supported) and read the exact indicators printed in `--json` (`close`, `rsi14`, `ma`, `macd`, `callouts`).
 
-> If you want vision analysis of the chart, fetch the StockCharts image URL with a browser `User-Agent` header (it 404s on a bare request). Otherwise just emit the URLs and read the data instead.
+**Reading the chart (think like an accumulator, not a day-trader):**
+1. **Trend (Three MAs):** 10-day (short-term, or pass `--style=10dma`), 50-day (medium-term), 200-day (long-term).
+   - Above 50 + 200 DMA → uptrend (buying into strength).
+   - Below 50 DMA, above 200 DMA → medium-term pullback in a long-term uptrend (often attractive accumulation territory).
+   - Below both → downtrend (thesis may still hold, but size down).
+   - Note whether price is bouncing off the 200 DMA (bullish), grinding underneath it (bearish), or deeply extended below it (oversold / opportunity).
+2. **Support & Resistance (Role Reversal Rule):** Current price position defines the role — a level **below** current price is **support**, a level **above** current price is **resistance**. A months-long support floor flips to overhead resistance the moment price closes under it. Look for consolidation zones, prior swing highs/lows (3+ touches = significant), volume confirmation, gaps, and round numbers.
+   - Identify **3–5 specific price levels** and what role each plays now.
+   - Pick the most actionable **1–2 support levels** (below current price → blue lines) and **1–2 resistance levels** (above current price → red lines) for annotation.
+3. **Moving Averages as Dynamic S/R:** Note whether the 50 or 200 DMA is acting as active floor or ceiling.
+4. **Momentum:** RSI oversold (<30), overbought (>70), or neutral; MACD direction and any recent crossover.
 
-### Reading the chart (think like an accumulator, not a day-trader)
+#### Pass 2 — Render annotated 1yr, 3yr, and 5yr PNG charts
 
-- **Trend (the three MAs).** 50-day = medium-term, 200-day = long-term. Above both = uptrend; below 50 but above 200 = pullback in an uptrend (often good entry territory); below both = downtrend (thesis may hold, but size down). Is price bouncing off the 200-day (bullish), grinding under it (bearish), or deeply extended below it (oversold/opportunity)?
-- **Support & resistance.** Current price position defines the role: a level is *support* if price is above it, *resistance* if below. A months-long support level flips to overhead resistance the moment price closes under it. Look for consolidation zones, prior swing highs/lows (3+ touches = significant), volume confirmation, gaps, and round numbers. Name **3–5 specific price levels** and what role each plays now.
-- **Momentum.** RSI: oversold (<30), overbought (>70), or neutral. MACD direction and any recent crossover.
+```bash
+python3 scripts/render_chart.py TICKER --yr=1 --support=S1,S2 --resistance=R1,R2 --out=charts/TICKER-1yr-annotated.png
+python3 scripts/render_chart.py TICKER --yr=3 --support=S1,S2 --resistance=R1,R2 --out=charts/TICKER-3yr-annotated.png
+python3 scripts/render_chart.py TICKER --yr=5 --support=S1,S2 --resistance=R1,R2 --out=charts/TICKER-5yr-annotated.png
+```
+
+**Options & edge cases:**
+- **Recent IPOs:** If a stock has <5 years of history, `render_chart.py` renders all available bars inside the window; for very recent IPOs (<1 year), use `--mn=3` or `--mn=6` (e.g., `python3 scripts/render_chart.py NEWIPO --mn=6 --support=... --resistance=...`).
+- **10-day MA:** Pass `--style=10dma` to add a green MA(10) line alongside MA(50) and MA(200).
+- **Historical snapshots:** Pass `--as-of=YYYY-MM-DD` to reproduce a chart as of a past date (dividend-adjusted and re-anchored to that day's close).
+- **Crypto / index symbols:** `BTC`, `ETH`, `SOL`, `$SPX`, `$NDX`, `$VIX`, and entries in `scripts/ticker-overrides.json` resolve automatically.
+- **Verify outputs:** Confirm every annotated PNG exists and is non-zero before citing it in the report (and remove the temporary plain PNGs if you only want to keep the annotated charts).
+
+#### Optional Clickable Web Links (`chart-urls.mjs`)
+
+If the user also wants clickable browser URLs (StockCharts + Finviz + interactive workbench) without downloading images:
+
+```bash
+node scripts/chart-urls.mjs TICKER --yr=1,3,5
+```
 
 ---
 
 ## Part 3 — Fundamental Research
 
-Work the four questions using the Part 1 data plus news/filings. For each, land a verdict:
+Work the four questions using Part 1 data plus recent news/filings. Land an explicit verdict for each:
 
-- **Exceptional company?** Strong / OK / Weak / Uncertain — moat, durability, revenue trend.
-- **Good management?** Strong / OK / Weak / Unknown — capital allocation, guidance accuracy, alignment, red flags.
-- **On sale?** Cheap / Fair / Expensive — P/E vs ~15, P/S vs ~2x, vs history, vs peers; if it sold off, is the thesis broken or is it an overreaction?
-- **In your lane?** High / Medium / Low conviction — honest read on your domain edge.
+- **Exceptional company?** Strong / OK / Weak / Uncertain — core business in plain English, moat durability, structural threats, revenue trend.
+- **Good management?** Strong / OK / Weak / Unknown — capital allocation track record, guidance honesty, insider alignment, dilution/empire-building red flags.
+- **On sale?** Cheap / Fair / Expensive — P/E vs. ~15 baseline, P/S vs. ~2x baseline, vs. own history and peers; if sold off, is the thesis broken or is it an overreaction?
+- **In your lane?** High / Medium / Low conviction — honest read on domain edge.
 
-Then:
-- **Catalysts (next 12–18 months):** specific dated events — launches, earnings inflections, regulatory decisions.
+Then add:
+- **Catalysts (next 12–18 months):** specific dated events (launches, earnings inflections, regulatory decisions).
 - **Risks:** what breaks the thesis, ranked by probability × impact.
-- **The 3–5 year thesis:** one paragraph. If you're right, where is this company in 3–5 years, and what has to be true?
+- **The 3–5 Year Thesis:** one crisp paragraph — if you are right, where is this company in 3–5 years, and what has to be true?
 
 ---
 
-## Output
+## Output Format (Standard Mode)
 
-Produce a single markdown report. (No chat-platform-specific formatting — this is portable.)
+Produce a single portable markdown report (no chat-platform-specific markup):
 
 ```markdown
 # TICKER — Stock Research (DATE)
 
 ## Technical Read
-- Charts: <1yr URL> · <3yr URL> · <Finviz URL>
-- Price: $X | Mkt Cap: $X | Rev: $X (P/S X) | Net income: $X (P/E X)
-- Trend: short [↑/↓] · medium [↑/↓] · long [↑/↓]
-- 200-day MA: [above $X — floor] / [below $X — accumulation, X% extended]
-- Key levels: $X (role), $Y (role), $Z (role)   ← 3–5, labeled support/resistance by current price
+- Charts: `charts/TICKER-1yr-annotated.png` · `charts/TICKER-3yr-annotated.png` · `charts/TICKER-5yr-annotated.png`
+- Price: $X | Mkt Cap: $X | Rev: $X (P/S X) | Net Income: $X (P/E X)
+- Trend: short [up/down] · medium [up/down] · long [up/down]
+- 200-day MA: [above $X — floor] / [below $X — accumulation territory, X% extended]
+- Key levels: $X (support/resistance — role), $Y (...), $Z (...)   ← 3–5 levels
 - Momentum: RSI X (state); MACD (state)
 - Where I'd look to add: $X, $Y, $Z — (prior consolidation / 200-day / prior support)
+- Setup: <2–3 sentences synthesizing trend, range position, and what to watch>
 
 ## Research Brief
-- 3–5yr verdict: Strong Buy / Accumulate / Watch / Avoid
-- Company: [Strong/OK/Weak] — <moat / business quality, one line>
-- Management: [Strong/OK/Unknown] — <one line>
-- Valuation: [Cheap/Fair/Expensive] — P/E X (benchmark ~15), P/S X (benchmark ~2x)
-- Trend: [Uptrend/Pullback/Downtrend] — price vs 50-day ($X) and 200-day ($X)
-- In your lane: [High/Medium/Low conviction] — <domain edge, one line>
-- Thesis (3–5yr): <2–3 sentences>
-- Catalysts: <top 1–2 dated events>
-- Main risk: <the thing most likely to break the thesis>
+- **3–5yr Verdict:** Strong Buy / Accumulate / Watch / Avoid
+- **Company:** [Strong/OK/Weak/Uncertain] — <one line on moat and business quality>
+- **Management:** [Strong/OK/Weak/Unknown] — <one line>
+- **Valuation:** [Cheap/Fair/Expensive] — P/E X (benchmark ~15), P/S X (benchmark ~2x)
+- **Trend:** [Uptrend/Pullback/Downtrend] — price vs. 50-day ($X) and 200-day ($X)
+- **In your lane:** [High/Medium/Low conviction] — <one line on domain edge>
+- **Thesis (3–5yr):** <2–3 sentences>
+- **Catalysts:** <top 1–2 dated events>
+- **Main risk:** <the thing most likely to break the thesis>
+
+## Peer Comparison
+<table from stock-data.py compare, or omit if no clean peers>
 
 ## Bottom Line
 <3–5 sentences synthesizing charts + fundamentals. Good company at a bad price,
-bad company at a good price, or something worth accumulating now? The single
-most important thing to watch?>
+bad company at a good price, or something worth accumulating now? What is the
+single most important thing to watch?>
 
 > Not financial advice. This is an AI research tool — do your own due diligence.
 ```
@@ -138,27 +203,28 @@ Always include the disclaimer on substantive output.
 
 ---
 
-## Mainstreet Mode (bottom-up valuation)
-
-For **monopolies, platform companies, and genuinely new markets** where P/E and P/S benchmarks are misleading, switch to the bottom-up framework in [`references/mainstreet-analysis.md`](references/mainstreet-analysis.md): what they sell → who buys → units sold → unit forecast → revenue/profit model → future valuation → discount to today → margin-of-safety entry. Same data tools (`stock-data.py`, web search for TAM/units), different valuation engine.
-
 ## Tool Routing
 
 | Need | Tool |
 |------|------|
-| Current price, volume | `stock-data.py quote` |
-| Valuation, margins, financials | `stock-data.py fundamentals` |
-| Earnings history & estimates | `stock-data.py earnings` |
-| Analyst consensus, price targets | `stock-data.py analysts` |
-| Compare multiple stocks | `stock-data.py compare` |
-| Technical chart (URLs) | `chart-urls.mjs` |
-| Recent news / earnings reaction / macro | your agent's web search (or optional `perplexity.sh`) |
+| Current price, volume, 52w range | `python3 scripts/stock-data.py quote TICKER` |
+| Valuation, margins, financials | `python3 scripts/stock-data.py fundamentals TICKER` |
+| Earnings history & estimates | `python3 scripts/stock-data.py earnings TICKER` |
+| Analyst consensus & price targets | `python3 scripts/stock-data.py analysts TICKER` |
+| Compare multiple stocks | `python3 scripts/stock-data.py compare T1,T2,T3` |
+| Sector peer table | `python3 scripts/stock-data.py sector "SECTOR"` |
+| Options chain (IV, OI, volume) | `python3 scripts/stock-data.py options TICKER` |
+| Annotated 1yr/3yr/5yr PNG charts (local, zero auth) | `python3 scripts/render_chart.py TICKER --yr=1 --support=... --resistance=...` |
+| Optional clickable web chart links | `node scripts/chart-urls.mjs TICKER --yr=1,3,5` |
+| Recent news / earnings / catalysts / macro | Your agent's web search or `bash scripts/perplexity.sh search --recent=week "..."` (`PERPLEXITY_API_KEY`) |
+
+---
 
 ## Uninstall
 
-This skill writes no state outside its folder except the install receipt and the pip package. To remove:
+This skill writes no state outside its folder except the install receipt and Python packages. To remove:
 
 ```bash
 rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/stock-research/.installed"
-pip uninstall yfinance   # only if nothing else needs it
+pip uninstall yfinance pandas numpy Pillow   # only if nothing else needs them
 ```
